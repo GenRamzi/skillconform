@@ -4,6 +4,10 @@ All notable changes follow the principles of Keep a Changelog and Semantic Versi
 
 ## [Unreleased]
 
+### Added
+
+- Cursor compatibility profile with documented project discovery paths and Cursor-specific `paths`/legacy `globs` metadata checks, plus fixtures and tests.
+
 ## [0.3.0] - 2026-09-23
 
 ### Added

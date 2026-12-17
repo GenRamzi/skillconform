@@ -65,7 +65,7 @@ export type NetworkPolicy = "full" | "none" | "host-defined";
 export type RuntimePackageInstall = "allowed" | "none" | "discouraged" | "host-defined";
 
 export interface CompatibilityProfile {
-  id: "agent-skills" | "claude-code" | "claude-api" | "openai-skills" | "gemini-cli";
+  id: "agent-skills" | "claude-code" | "claude-api" | "openai-skills" | "gemini-cli" | "cursor";
   label: string;
   source: string;
   networkPolicy: NetworkPolicy;

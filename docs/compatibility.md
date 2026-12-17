@@ -9,7 +9,7 @@ npx skillconform matrix ./skills
 npx skillconform matrix ./skills --format json -o compatibility.json
 ```
 
-The JSON schema identifier is `skillconform.compatibility/v1`. The initial profile set is versioned `2026-09-23`.
+The JSON schema identifier is `skillconform.compatibility/v1`. The current profile set is versioned `2026-12-17`.
 
 ## Status semantics
 
@@ -19,7 +19,7 @@ The JSON schema identifier is `skillconform.compatibility/v1`. The initial profi
 
 A `pass` is **not** a claim that the skill was executed successfully on that agent. Runtime claims belong in the future behavioral evaluation layer.
 
-## Initial profiles
+## Profiles
 
 | Profile | Evidence encoded |
 |---|---|
@@ -28,6 +28,9 @@ A `pass` is **not** a claim that the skill was executed successfully on that age
 | Claude API | Claude-specific name constraints plus the documented no-network and no-runtime-package-install environment. |
 | OpenAI Skills | Open Agent Skills compatibility; host-specific permissions are surfaced for review rather than guessed. |
 | Gemini CLI | Documented project discovery under `.agents/skills/<name>/SKILL.md`; host-specific permission behavior remains reviewable. |
+| Cursor | Documented project discovery under `.agents/skills` and `.cursor/skills`, with `.claude/skills` and `.codex/skills` compatibility locations; Cursor-specific `paths` (legacy `globs`) scoping is checked only for this profile. Permissions and runtime behavior remain host-defined. |
+
+Cursor's `paths` and legacy `globs` fields are host-specific metadata, not universal Agent Skills frontmatter requirements. SkillConform keeps them outside the general conformance allowlist and evaluates them only in the Cursor profile.
 
 ## Sources
 
@@ -37,6 +40,7 @@ Profiles intentionally cite first-party documentation:
 - Anthropic Agent Skills: https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview
 - OpenAI Skills: https://developers.openai.com/api/docs/guides/tools-skills
 - Google Gemini CLI Agent Skills codelab: https://codelabs.developers.google.com/gemini-cli/how-to-create-agent-skills-for-gemini-cli
+- Cursor Agent Skills: https://cursor.com/docs/skills
 
 When provider behavior changes, update the profile set version, add or change fixtures, and explain the change in the pull request.
 
