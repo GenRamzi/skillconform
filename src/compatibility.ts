@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import { parseSkill } from "./frontmatter.js";
 import { buildCapabilityInventory } from "./inventory.js";
 import { scanTarget } from "./scanner.js";
 import type {
@@ -10,7 +12,7 @@ import type {
   SkillCapabilityProfile,
 } from "./types.js";
 
-export const COMPATIBILITY_PROFILE_SET_VERSION = "2026-09-23";
+export const COMPATIBILITY_PROFILE_SET_VERSION = "2026-12-17";
 
 const PROFILES: readonly CompatibilityProfile[] = [
   {
@@ -57,6 +59,15 @@ const PROFILES: readonly CompatibilityProfile[] = [
     runtimePackageInstall: "host-defined",
     discoveryPattern: ".agents/skills/<skill-name>/SKILL.md",
     notes: "Project skills are discovered from .agents/skills in the documented Gemini CLI workflow.",
+  },
+  {
+    id: "cursor",
+    label: "Cursor",
+    source: "https://cursor.com/docs/skills",
+    networkPolicy: "host-defined",
+    runtimePackageInstall: "host-defined",
+    discoveryPattern: ".cursor/skills/<skill-name>/SKILL.md or .agents/skills/<skill-name>/SKILL.md",
+    notes: "Project skills are discovered from .agents/skills and .cursor/skills; .claude/skills and .codex/skills are loaded for compatibility. Cursor-specific paths (or legacy globs) metadata is checked only for this profile; permissions remain host-defined.",
   },
 ];
 
@@ -175,7 +186,7 @@ function evaluateProfile(
     });
   }
 
-  if ((profile.id === "openai-skills" || profile.id === "gemini-cli") && skill.allowedTools.length > 0) {
+  if ((profile.id === "openai-skills" || profile.id === "gemini-cli" || profile.id === "cursor") && skill.allowedTools.length > 0) {
     checks.push({
       id: "tool-permissions",
       status: "review",
@@ -183,16 +194,18 @@ function evaluateProfile(
     });
   }
 
+  if (profile.id === "cursor") {
+    checks.push(evaluateCursorPaths(skill));
+  }
+
   if (profile.discoveryPattern) {
     const relativeSkill = normalizePath(relative(targetRoot, resolve(process.cwd(), skill.skillFile)));
-    const discovered = profile.id === "claude-code"
-      ? /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(relativeSkill)
-      : /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(relativeSkill);
+    const discovered = matchDiscoveryPath(profile.id, relativeSkill);
     checks.push({
       id: "project-discovery",
       status: discovered ? "pass" : "review",
       reason: discovered
-        ? `The skill is located at the documented project discovery path (${profile.discoveryPattern}).`
+        ? `The skill is located at a documented project discovery path (${discovered}).`
         : `Automatic project discovery expects ${profile.discoveryPattern}; direct, plugin, or user-level installation may use a different path.`,
     });
   }
@@ -202,6 +215,81 @@ function evaluateProfile(
     status: summarizeStatus(checks),
     checks,
   };
+}
+
+function matchDiscoveryPath(profileId: CompatibilityProfile["id"], relativeSkill: string): string | null {
+  if (profileId === "claude-code") {
+    return /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(relativeSkill)
+      ? ".claude/skills/<skill-name>/SKILL.md"
+      : null;
+  }
+
+  if (profileId === "cursor") {
+    const patterns: ReadonlyArray<readonly [RegExp, string]> = [
+      [/(?:^|\/)\.cursor\/skills\/(?:[^/]+\/)+SKILL\.md$/, ".cursor/skills/<skill-name>/SKILL.md"],
+      [/(?:^|\/)\.agents\/skills\/(?:[^/]+\/)+SKILL\.md$/, ".agents/skills/<skill-name>/SKILL.md"],
+      [/(?:^|\/)\.claude\/skills\/(?:[^/]+\/)+SKILL\.md$/, ".claude/skills/<skill-name>/SKILL.md (compatibility location)"],
+      [/(?:^|\/)\.codex\/skills\/(?:[^/]+\/)+SKILL\.md$/, ".codex/skills/<skill-name>/SKILL.md (compatibility location)"],
+    ];
+    return patterns.find(([pattern]) => pattern.test(relativeSkill))?.[1] ?? null;
+  }
+
+  return /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(relativeSkill)
+    ? ".agents/skills/<skill-name>/SKILL.md"
+    : null;
+}
+
+function evaluateCursorPaths(skill: SkillCapabilityProfile): CompatibilityCheck {
+  let frontmatter: Record<string, unknown> | null = null;
+  try {
+    const raw = readFileSync(resolve(process.cwd(), skill.skillFile), "utf8");
+    frontmatter = parseSkill(skill.skillFile, raw).frontmatter;
+  } catch {
+    frontmatter = null;
+  }
+
+  if (!frontmatter) {
+    return {
+      id: "cursor-paths",
+      status: "review",
+      reason: "Cursor-specific paths metadata could not be verified from the skill frontmatter.",
+    };
+  }
+
+  if (Object.prototype.hasOwnProperty.call(frontmatter, "paths")) {
+    const valid = isValidCursorPathSpec(frontmatter.paths);
+    return {
+      id: "cursor-paths",
+      status: valid ? "pass" : "unsupported",
+      reason: valid
+        ? "Cursor-specific paths metadata uses a comma-separated string or list of globs; this is not a universal Agent Skills requirement."
+        : "Cursor documents paths as a comma-separated string or list of globs; this value has a different shape.",
+    };
+  }
+
+  if (Object.prototype.hasOwnProperty.call(frontmatter, "globs")) {
+    const valid = isValidCursorPathSpec(frontmatter.globs);
+    return {
+      id: "cursor-paths",
+      status: valid ? "pass" : "unsupported",
+      reason: valid
+        ? "Legacy globs metadata is accepted by Cursor as a fallback; newer Cursor skills should prefer paths."
+        : "Cursor accepts legacy globs as a comma-separated string or list of globs; this value has a different shape.",
+    };
+  }
+
+  return {
+    id: "cursor-paths",
+    status: "pass",
+    reason: "No Cursor-specific paths or globs metadata is declared, so the skill is not scoped by file path.",
+  };
+}
+
+function isValidCursorPathSpec(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0;
+  return Array.isArray(value)
+    && value.length > 0
+    && value.every((item) => typeof item === "string" && item.trim().length > 0);
 }
 
 function summarizeStatus(checks: CompatibilityCheck[]): CompatibilityStatus {
